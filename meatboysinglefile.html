@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<!-- stage 113 -->
+<!-- stage 115 -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
 <title>SMB web port - play</title>
@@ -4958,10 +4958,13 @@ async function openLocalZip() {
 const loadScr = (() => {
   const d = document.createElement('div');
   d.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#000;display:none;flex-direction:column;align-items:center;justify-content:center;gap:18px;font-family:Silkscreen,monospace;color:#fff;letter-spacing:2px';
-  d.innerHTML = '<div style="font-size:34px;font-weight:700">LOADING</div><div style="width:min(60vw,520px);height:14px;border:3px solid #fff;padding:3px"><div class="lb" style="height:100%;width:0;background:#c00;transition:width .15s"></div></div><div class="lt" style="font-size:14px;color:#aaa"></div>';
+  d.innerHTML = '<div style="font-size:34px;font-weight:700">LOADING</div><div style="width:min(60vw,520px);height:14px;border:3px solid #fff;padding:3px"><div class="lb" style="height:100%;width:0;background:#c00;transition:width .15s"></div></div><div class="lt" style="font-size:14px;color:#aaa"></div><button class="ls" style="display:none;margin-top:10px;font:inherit;font-size:16px;letter-spacing:2px;color:#fff;background:#000;border:3px solid #fff;padding:8px 18px;cursor:pointer">Select files?</button>';
   document.body.appendChild(d);
-  const bar = d.querySelector('.lb'), txt = d.querySelector('.lt');
-  let pulse = null;
+  const bar = d.querySelector('.lb'), txt = d.querySelector('.lt'), btn = d.querySelector('.ls');
+  let pulse = null, poll = null;
+  // never switches to the file select by itself: after 30 s a "Select files?" button comes up under the bar
+  setTimeout(() => { if (d.style.display !== 'none') btn.style.display = 'block'; }, 30000);
+  btn.onclick = () => { if (poll) { clearInterval(poll); poll = null; } api.hide(); };
   const api = {
     show(msg, frac) {
       d.style.display = 'flex'; txt.textContent = msg || '';
@@ -4969,6 +4972,16 @@ const loadScr = (() => {
       else { if (pulse) { clearInterval(pulse); pulse = null; } bar.style.width = Math.round(frac * 100) + '%'; }
     },
     hide() { if (pulse) { clearInterval(pulse); pulse = null; } d.style.display = 'none'; },
+    // nothing found: stay here, and look again every few seconds (files dropped into gamefiles/ load by themselves)
+    none() {
+      api.show('No game files found in the gamefiles folder', 0); btn.style.display = 'block';   // no need to wait the 30 s
+      if (poll || location.protocol === 'file:') return;
+      poll = setInterval(async () => {
+        for (const n of ['gamefiles/gamedata.dat', 'gamedata.dat', 'gamefiles/smb-game-files.zip.001', 'smb-game-files.zip.001']) {
+          try { const r = await fetch(n, { method: 'HEAD', cache: 'no-store' }); if (r.ok) { clearInterval(poll); location.reload(); return; } } catch {}
+        }
+      }, 4000);
+    },
   };
   // gone once the game has opened (the page marks itself "loaded")
   new MutationObserver(() => { if (document.body.classList.contains('loaded')) { bar.style.width = '100%'; setTimeout(api.hide, 150); } }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
@@ -4986,7 +4999,7 @@ const loadScr = (() => {
       $('status').textContent = 'Unpacking your game files from ' + ZIP_PARTS + '...';
       loadScr.show('Unpacking game data', 0);
       const gd = await zp.get('gamedata.dat', f => loadScr.show('Unpacking game data ' + Math.round(f * 100) + '%', f * 0.9)).catch(e => (console.warn(e), null));
-      if (gd) loadScr.show('Loading game data', 0.95); else loadScr.hide();
+      if (gd) loadScr.show('Loading game data', 0.95); else loadScr.none();
       if (gd) {
         $('status').textContent = ''; open(gd);
         later(async () => { const x = await zp.get('SuperMeatBoy.exe'); if (x) { exeFile = x; creditText = null; } });
@@ -4998,7 +5011,7 @@ const loadScr = (() => {
   }
   if (here) { $('status').textContent = 'Using gamedata.dat from this folder'; setTimeout(() => { if ($('status').textContent.startsWith('Using')) $('status').textContent = ''; }, 2500); open(here); }
   else { let gd = null; try { gd = await get('gamedata'); } catch {}   // files picked on an earlier visit
-    if (gd) { loadScr.show('Loading game data', null); open(gd); } else loadScr.hide(); }
+    if (gd) { loadScr.show('Loading game data', null); open(gd); } else loadScr.none(); }
   // 2. extras, in the background
   later(async () => { let x = null; try { x = await openLocalFile('SuperMeatBoy.exe'); } catch {} if (!x) try { x = await get('exe'); } catch {} if (x) exeFile = x; });
   later(async () => { let l = null; try { l = await openLocalFile('locdb.txt'); } catch {} if (!l) try { l = await get('locdb'); } catch {} if (l) await loadLocdb(l); });
