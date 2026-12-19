@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<!-- stage 109 -->
+<!-- stage 110 -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
 <title>SMB web port - play</title>
@@ -4915,13 +4915,13 @@ async function zipEntries(z) {
   }
   return out;
 }
-async function unzipEntry(z, ent) {
+async function unzipEntry(z, ent, onProgress) {
   const lh = new DataView(await z.slice(ent.off, ent.off + 30).arrayBuffer());
   const start = ent.off + 30 + lh.getUint16(26, true) + lh.getUint16(28, true), data = z.slice(start, start + ent.comp);
   if (ent.method === 0) return data;
   if (ent.method !== 8) throw new Error('zip method ' + ent.method);
   let pos = 0; const CH = 4 << 20;
-  const src = new ReadableStream({ async pull(c) { if (pos >= data.size) return c.close(); const b = await data.slice(pos, pos + CH).arrayBuffer(); pos += CH; c.enqueue(new Uint8Array(b)); } });
+  const src = new ReadableStream({ async pull(c) { if (pos >= data.size) return c.close(); const b = await data.slice(pos, pos + CH).arrayBuffer(); pos += CH; if (onProgress) onProgress(Math.min(1, pos / data.size)); c.enqueue(new Uint8Array(b)); } });
   return await new Response(src.pipeThrough(new DecompressionStream('deflate-raw'))).blob();
 }
 async function openLocalZip() {
@@ -4930,16 +4930,40 @@ async function openLocalZip() {
   if (!parts.length) { let p = null; try { p = await openLocalFile(ZIP_PARTS); } catch {} if (p) parts.push(p); }
   if (!parts.length) return null;
   const z = joinParts(parts), ents = await zipEntries(z);
-  return ents['gamedata.dat'] ? { get: n => ents[n.toLowerCase()] ? unzipEntry(z, ents[n.toLowerCase()]) : Promise.resolve(null) } : null;
+  return ents['gamedata.dat'] ? { get: (n, onP) => ents[n.toLowerCase()] ? unzipEntry(z, ents[n.toLowerCase()], onP) : Promise.resolve(null) } : null;
 }
+// Loading screen: once the game files are found next to the page (or in gamefiles/), the file picker is covered by a
+// plain black screen with a progress bar until the title screen is ready. Plain text and a bar: no game art.
+const loadScr = (() => {
+  const d = document.createElement('div');
+  d.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#000;display:none;flex-direction:column;align-items:center;justify-content:center;gap:18px;font-family:Silkscreen,monospace;color:#fff;letter-spacing:2px';
+  d.innerHTML = '<div style="font-size:34px;font-weight:700">LOADING</div><div style="width:min(60vw,520px);height:14px;border:3px solid #fff;padding:3px"><div class="lb" style="height:100%;width:0;background:#c00;transition:width .15s"></div></div><div class="lt" style="font-size:14px;color:#aaa"></div>';
+  document.body.appendChild(d);
+  const bar = d.querySelector('.lb'), txt = d.querySelector('.lt');
+  let pulse = null;
+  const api = {
+    show(msg, frac) {
+      d.style.display = 'flex'; txt.textContent = msg || '';
+      if (frac == null) { if (!pulse) { let k = 0; pulse = setInterval(() => { k = (k + 7) % 100; bar.style.width = (20 + k * 0.6) + '%'; }, 120); } }
+      else { if (pulse) { clearInterval(pulse); pulse = null; } bar.style.width = Math.round(frac * 100) + '%'; }
+    },
+    hide() { if (pulse) { clearInterval(pulse); pulse = null; } d.style.display = 'none'; },
+  };
+  // gone once the game has opened (the page marks itself "loaded")
+  new MutationObserver(() => { if (document.body.classList.contains('loaded')) { bar.style.width = '100%'; setTimeout(api.hide, 150); } }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  return api;
+})();
 (async () => {
   // 1. the game itself
   let here = null; try { here = await openLocalFile('gamedata.dat'); } catch {}
+  if (here) loadScr.show('Loading game data', null);
   if (!here) {
     let zp = null; try { zp = await openLocalZip(); } catch (e) { console.warn('zip parts', e); }
     if (zp) {
       $('status').textContent = 'Unpacking your game files from ' + ZIP_PARTS + '...';
-      const gd = await zp.get('gamedata.dat').catch(e => (console.warn(e), null));
+      loadScr.show('Unpacking game data', 0);
+      const gd = await zp.get('gamedata.dat', f => loadScr.show('Unpacking game data ' + Math.round(f * 100) + '%', f * 0.9)).catch(e => (console.warn(e), null));
+      if (gd) loadScr.show('Loading game data', 0.95); else loadScr.hide();
       if (gd) {
         $('status').textContent = ''; open(gd);
         later(async () => { const x = await zp.get('SuperMeatBoy.exe'); if (x) { exeFile = x; creditText = null; } });
