@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<!-- stage 111 -->
+<!-- stage 113 -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
 <title>SMB web port - play</title>
@@ -2742,7 +2742,8 @@ const fmtT = t => t ? t.toFixed(2) : '--';
 // the game's main menu (same items, same rows); the port's own settings live under Help & Options
 const startGame = () => { if (!LS.getItem('smb-seen-opening')) playOpening(() => enterMenu('world')); else enterMenu('world'); };
 // a new tab only opens straight from the player's own click or key press, so links open in those handlers
-const openLink = url => { try { window.open(url, '_blank', 'noopener'); } catch {} };
+// a link item always has its address in grey under it (some browsers block the new tab; the address is there to copy)
+const openLink = url => { menu.linkShown = url; try { window.open(url, '_blank', 'noopener'); } catch {} };
 document.addEventListener('keydown', e => { if (menu.screen === 'main' && !trans && (e.code === 'Enter' || e.code === 'Space') && MAIN_ITEMS[menu.sel] && MAIN_ITEMS[menu.sel].url) { e.preventDefault(); e.stopImmediatePropagation(); openLink(MAIN_ITEMS[menu.sel].url); } }, true);
 const MAIN_ITEMS = [
   { at: 't_starttext', label: () => T('startgame', 'Start Game'), go: startGame },
@@ -2988,6 +2989,7 @@ function drawMain(t, ITEMS = MAIN_ITEMS) {
     const x = cx + a.x * s, y = cy - a.y * s, on = i === menu.sel;
     if (on) { ctx.save(); ctx.filter = 'brightness(0) invert(1)'; drawAnimFrame(ctx, sh, 'arrowmove', t, x - (MENU_COLUMN ? 19 : 14) * s, y, s, s, 0); ctx.restore(); }   // the arrow piece is black; the game shows it white on the panel
     menuText(it.label(), x, y, (ITEMS.textSize || 15) * s, 'left', it.off ? '#777' : '#fff');
+    if (it.url) menuText(it.url.replace(/^https?:\/\//, ''), x, y + 15 * s, 10 * s, 'left', '#8a8a8a');
   });
   const sel = A.t_select, can = A.t_cancel, sub = ITEMS !== MAIN_ITEMS;
   if (sh.skip) { if (sub) sh.skip.delete('buttonb'); else sh.skip.add('buttonb'); }
