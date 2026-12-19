@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<!-- stage 110 -->
+<!-- stage 111 -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
 <title>SMB web port - play</title>
@@ -4954,7 +4954,9 @@ const loadScr = (() => {
   return api;
 })();
 (async () => {
-  // 1. the game itself
+  // 1. the game itself. The loading screen comes up at 0% straight away while the folder is checked; with no game
+  // files found it goes, leaving the file select.
+  loadScr.show('Looking for game files', 0);
   let here = null; try { here = await openLocalFile('gamedata.dat'); } catch {}
   if (here) loadScr.show('Loading game data', null);
   if (!here) {
@@ -4974,7 +4976,8 @@ const loadScr = (() => {
     }
   }
   if (here) { $('status').textContent = 'Using gamedata.dat from this folder'; setTimeout(() => { if ($('status').textContent.startsWith('Using')) $('status').textContent = ''; }, 2500); open(here); }
-  else try { const gd = await get('gamedata'); if (gd) open(gd); } catch {}
+  else { let gd = null; try { gd = await get('gamedata'); } catch {}   // files picked on an earlier visit
+    if (gd) { loadScr.show('Loading game data', null); open(gd); } else loadScr.hide(); }
   // 2. extras, in the background
   later(async () => { let x = null; try { x = await openLocalFile('SuperMeatBoy.exe'); } catch {} if (!x) try { x = await get('exe'); } catch {} if (x) exeFile = x; });
   later(async () => { let l = null; try { l = await openLocalFile('locdb.txt'); } catch {} if (!l) try { l = await get('locdb'); } catch {} if (l) await loadLocdb(l); });
